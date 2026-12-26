@@ -1143,7 +1143,7 @@ static void dw_mci_setup_bus(struct dw_mci *host, bool force_clkinit)
 			force_clkinit) {
 			/* Silent the verbose log if calling from PM context */
 			if (!force_clkinit)
-				dev_info(&host->mmc->class_dev,
+				dev_dbg(&host->mmc->class_dev,
 					 "Bus speed = %dHz (req %dHz, actual %dHZ div = %d)\n",
 					 host->bus_hz, clock,
 					 div ? ((host->bus_hz / div) >> 1) :

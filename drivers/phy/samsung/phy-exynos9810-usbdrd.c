@@ -636,7 +636,7 @@ static void exynos9810_ss_start(struct exynos9810_usbdrd_phy *p)
 		dev_warn(p->dev, "SuperSpeed PLL not locked: cmn %#x trsv %#x\n",
 			 cmn, trsv);
 	else
-		dev_info(p->dev, "SuperSpeed on, port %d (plug %s)\n", port1,
+		dev_dbg(p->dev, "SuperSpeed on, port %d (plug %s)\n", port1,
 			 p->orientation == TYPEC_ORIENTATION_REVERSE ?
 			 "reversed" : "normal");
 }
