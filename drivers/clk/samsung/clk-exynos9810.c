@@ -1736,7 +1736,8 @@ PNAME(mux_clkcmu_fsys1_ufs_card_user_p) = { "oscclk", "clkcmu_fsys1_ufs_card" };
 
 static const struct samsung_mux_clock fsys1_mux_clks[] __initconst = {
 	MUX(CLK_MUX_CLKCMU_FSYS1_BUS_USER, "mux_clkcmu_fsys1_bus_user", mux_clkcmu_fsys1_bus_user_p, 0x0100, 4, 1),
-	MUX(CLK_MUX_CLKCMU_FSYS1_MMC_CARD_USER, "mux_clkcmu_fsys1_mmc_card_user", mux_clkcmu_fsys1_mmc_card_user_p, 0x0120, 4, 1),
+	MUX_F(CLK_MUX_CLKCMU_FSYS1_MMC_CARD_USER, "mux_clkcmu_fsys1_mmc_card_user", mux_clkcmu_fsys1_mmc_card_user_p, 0x0120, 4, 1,
+	      CLK_SET_RATE_PARENT, 0),
 	MUX(CLK_MUX_CLKCMU_FSYS1_PCIE_USER, "mux_clkcmu_fsys1_pcie_user", mux_clkcmu_fsys1_pcie_user_p, 0x0180, 4, 1),
 	MUX(CLK_MUX_CLKCMU_FSYS1_UFS_CARD_USER, "mux_clkcmu_fsys1_ufs_card_user", mux_clkcmu_fsys1_ufs_card_user_p, 0x01e0, 4, 1),
 };
@@ -1745,7 +1746,7 @@ static const struct samsung_gate_clock fsys1_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_BLK_FSYS1_UID_FSYS1_CMU_FSYS1_IPCLKPORT_PCLK, "gout_blk_fsys1_uid_fsys1_cmu_fsys1_ipclkport_pclk", "mux_clkcmu_fsys1_bus_user",
 	     0x2020, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_FSYS1_UID_MMC_CARD_IPCLKPORT_SDCLKIN, "gout_blk_fsys1_uid_mmc_card_ipclkport_sdclkin", "mux_clkcmu_fsys1_mmc_card_user",
-	     0x2034, 21, CLK_IGNORE_UNUSED, 0),
+	     0x2034, 21, CLK_IGNORE_UNUSED | CLK_SET_RATE_PARENT, 0),
 	GATE(CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_IEEE1500_WRAPPER_FOR_PCIEG2_PHY_X1_INST_0_I_SCL_APB_PCLK, "gout_blk_fsys1_uid_pcie_gen2_ipclkport_ieee1500_wrapper_for_pcieg2_phy_x1_inst_0_i_scl_apb_pclk", "mux_clkcmu_fsys1_bus_user",
 	     0x203c, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_FSYS1_UID_SSS_IPCLKPORT_I_PCLK, "gout_blk_fsys1_uid_sss_ipclkport_i_pclk", "mux_clkcmu_fsys1_bus_user",
