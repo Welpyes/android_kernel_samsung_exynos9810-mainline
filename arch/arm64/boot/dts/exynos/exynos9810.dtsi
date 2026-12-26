@@ -1199,6 +1199,19 @@
 			interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
+		mmc_card: mmc@11500000 {
+			compatible = "samsung,exynos9810-dw-mshc-smu";
+			reg = <0x11500000 0x2000>;
+			interrupts = <GIC_SPI 249 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_MMC_CARD_IPCLKPORT_I_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_MMC_CARD_IPCLKPORT_SDCLKIN>;
+			clock-names = "biu", "ciu";
+			fifo-depth = <64>;
+			status = "disabled";
+		};
+
 		pinctrl_vts: pinctrl@13880000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x13880000 0x1000>;

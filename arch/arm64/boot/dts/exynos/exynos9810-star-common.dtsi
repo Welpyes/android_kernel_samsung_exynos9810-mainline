@@ -989,6 +989,36 @@
 	status = "okay";
 };
 
+&pinctrl_alive {
+	sd2_cd: sd2-cd-pins {
+		samsung,pins = "gpa1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+/* microSD card, in the tray of the SIM card */
+&mmc_card {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus4 &sd2_cd>;
+	cd-gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
+	card-detect-delay = <200>;
+	bus-width = <4>;
+	max-frequency = <200000000>;
+	cap-sd-highspeed;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	disable-wp;
+	no-mmc;
+	no-sdio;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <0 2>;
+	samsung,dw-mshc-ddr-timing = <1 2>;
+	vmmc-supply = <&vmmc>;
+	vqmmc-supply = <&vqmmc>;
+	status = "okay";
+};
+
 /* UFS: the card supply is a GPIO controlled fixed regulator (gpd0-2) */
 &ufs {
 	vcc-supply = <&ufs_vcc>;
