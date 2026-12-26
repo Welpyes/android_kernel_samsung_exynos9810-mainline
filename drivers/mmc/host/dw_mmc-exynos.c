@@ -78,6 +78,9 @@ static struct dw_mci_exynos_compatible {
 		.compatible	= "samsung,exynos7870-dw-mshc-smu",
 		.ctrl_type	= DW_MCI_TYPE_EXYNOS7870_SMU,
 	}, {
+		.compatible	= "samsung,exynos9810-dw-mshc-smu",
+		.ctrl_type	= DW_MCI_TYPE_EXYNOS7_SMU,
+	}, {
 		.compatible	= "axis,artpec8-dw-mshc",
 		.ctrl_type	= DW_MCI_TYPE_ARTPEC8,
 	},
@@ -144,8 +147,8 @@ static int dw_mci_exynos_priv_init(struct dw_mci *host)
 		host->dma_threshold = 512;
 	}
 
-	if (priv->ctrl_type == DW_MCI_TYPE_ARTPEC8) {
-		/* Quirk needed for the ARTPEC-8 SoC */
+	if (host->drv_data->set_data_timeout) {
+		/* Quirk needed for the ARTPEC-8 and Exynos9810 SoCs */
 		host->quirks |= DW_MMC_QUIRK_EXTENDED_TMOUT;
 	}
 
@@ -640,6 +643,17 @@ static const struct dw_mci_drv_data exynos_drv_data = {
 	.prepare_hs400_tuning	= dw_mci_exynos_prepare_hs400_tuning,
 };
 
+/* Like Exynos7, with the extended data timeout of ARTPEC-8 */
+static const struct dw_mci_drv_data exynos9810_drv_data = {
+	.common_caps		= MMC_CAP_CMD23,
+	.init			= dw_mci_exynos_priv_init,
+	.set_ios		= dw_mci_exynos_set_ios,
+	.parse_dt		= dw_mci_exynos_parse_dt,
+	.execute_tuning		= dw_mci_exynos_execute_tuning,
+	.set_data_timeout	= dw_mci_exynos_set_data_timeout,
+	.get_drto_clks		= dw_mci_exynos_get_drto_clks,
+};
+
 static const struct dw_mci_drv_data artpec_drv_data = {
 	.common_caps		= MMC_CAP_CMD23,
 	.init			= dw_mci_exynos_priv_init,
@@ -667,6 +681,8 @@ static const struct of_device_id dw_mci_exynos_match[] = {
 			.data = &exynos_drv_data, },
 	{ .compatible = "samsung,exynos7870-dw-mshc-smu",
 			.data = &exynos_drv_data, },
+	{ .compatible = "samsung,exynos9810-dw-mshc-smu",
+			.data = &exynos9810_drv_data, },
 	{ .compatible = "axis,artpec8-dw-mshc",
 			.data = &artpec_drv_data, },
 	{},
