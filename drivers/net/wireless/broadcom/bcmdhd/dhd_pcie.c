@@ -10040,7 +10040,7 @@ dhd_bus_handle_mb_data(dhd_bus_t *bus, uint32 d2h_mb_data)
 	}
 	if (d2h_mb_data & D2H_DEV_D3_ACK)  {
 		/* what should we do */
-		DHD_INFO_HW4(("D2H_MB_DATA: D3 ACK\n"));
+		DHD_INFO(("D2H_MB_DATA: D3 ACK\n"));
 		if (!bus->wait_for_d3_ack) {
 #if defined(DHD_HANG_SEND_UP_TEST)
 			if (bus->dhd->req_hang_type == HANG_REASON_D3_ACK_TIMEOUT) {
@@ -10103,7 +10103,7 @@ dhdpcie_handle_mb_data(dhd_bus_t *bus)
 	}
 	if (d2h_mb_data & D2H_DEV_D3_ACK)  {
 		/* what should we do */
-		DHD_INFO_HW4(("D2H_MB_DATA: D3 ACK\n"));
+		DHD_INFO(("D2H_MB_DATA: D3 ACK\n"));
 		if (!bus->wait_for_d3_ack) {
 #if defined(DHD_HANG_SEND_UP_TEST)
 			if (bus->dhd->req_hang_type == HANG_REASON_D3_ACK_TIMEOUT) {
