@@ -12,12 +12,13 @@
  * values for this SoC. They are applied through DME attributes and the PMA
  * register window, so no generic PHY driver is involved.
  *
- * Not ported (see bringup notes): inline encryption through FMP (the PRDT is
- * switched to the FMP layout and left in bypass), the vendor debug/log
- * facilities, PM QoS and the CPUIDLE hooks.
+ * Not ported (see bringup notes): the vendor debug/log facilities, PM QoS and
+ * the CPUIDLE hooks.
  */
 
+#include <crypto/aes.h>
 #include <linux/arm-smccc.h>
+#include <linux/blk-crypto-profile.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/io.h>
@@ -25,6 +26,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
+#include <linux/unaligned.h>
 
 #include <ufs/ufshcd.h>
 #include <ufs/ufshci.h>
@@ -109,9 +111,14 @@
 /* IO coherency (sysreg) bits */
 #define UFS_IOCC_BITS		0x300
 
+/* Algorithm and key length, in the high bits of the size of a PRDT entry */
+#define FMP_ALGO_MODE_AES_XTS	(2 << 28)
+#define FMP_KEYLEN_256BIT	(1 << 26)
+
 /*
- * PRDT entry layout once FMP is switched to descriptor type 3. All the
- * encryption fields stay zero, which leaves the data path in bypass.
+ * PRDT entry layout once FMP is switched to descriptor type 3. The engine
+ * leaves the data alone as long as the encryption fields are zero. The IV and
+ * both halves of the key are stored with all their bytes reversed.
  */
 struct fmp_sg_entry {
 	struct ufshcd_sg_entry base;
@@ -676,6 +683,71 @@ static bool exynos9810_ufs_fmp_config(struct exynos9810_ufs *ufs, bool init)
 	return true;
 }
 
+#ifdef CONFIG_SCSI_UFS_CRYPTO
+static void exynos9810_ufs_crypto_init(struct ufs_hba *hba)
+{
+	struct blk_crypto_profile *profile = &hba->crypto_profile;
+
+	if (devm_blk_crypto_profile_init(hba->dev, profile, 0))
+		return;
+
+	profile->max_dun_bytes_supported = AES_BLOCK_SIZE;
+	profile->key_types_supported = BLK_CRYPTO_KEY_TYPE_RAW;
+	profile->dev = hba->dev;
+	profile->modes_supported[BLK_ENCRYPTION_MODE_AES_256_XTS] =
+		DATA_UNIT_SIZE;
+
+	hba->caps |= UFSHCD_CAP_CRYPTO;
+	hba->quirks |= UFSHCD_QUIRK_CUSTOM_CRYPTO_PROFILE |
+		       UFSHCD_QUIRK_BROKEN_CRYPTO_ENABLE |
+		       UFSHCD_QUIRK_KEYS_IN_PRDT;
+}
+
+static __be64 fmp_key_word(const u8 *key, int i)
+{
+	return cpu_to_be64(get_unaligned_le64(key + AES_KEYSIZE_256 -
+					      (i + 1) * sizeof(u64)));
+}
+
+/* Hand the key and the IV of every data unit to FMP */
+static int exynos9810_ufs_fill_crypto_prdt(struct ufs_hba *hba,
+					   const struct bio_crypt_ctx *ctx,
+					   void *prdt, unsigned int num_segments)
+{
+	const u8 *enckey = ctx->bc_key->bytes;
+	const u8 *twkey = enckey + AES_KEYSIZE_256;
+	struct fmp_sg_entry *prd = prdt;
+	u64 dun_lo = ctx->bc_dun[0];
+	u64 dun_hi = ctx->bc_dun[1];
+	unsigned int i, j;
+
+	for (i = 0; i < num_segments; i++, prd++) {
+		/* The engine starts a new data unit with each segment */
+		if (prd->base.size != cpu_to_le32(DATA_UNIT_SIZE - 1)) {
+			dev_err(hba->dev, "segment is not a data unit\n");
+			return -EIO;
+		}
+
+		prd->base.size |= cpu_to_le32(FMP_ALGO_MODE_AES_XTS |
+					      FMP_KEYLEN_256BIT);
+		prd->file_iv[0] = cpu_to_be64(dun_hi);
+		prd->file_iv[1] = cpu_to_be64(dun_lo);
+		for (j = 0; j < ARRAY_SIZE(prd->file_enckey); j++) {
+			prd->file_enckey[j] = fmp_key_word(enckey, j);
+			prd->file_twkey[j] = fmp_key_word(twkey, j);
+		}
+
+		if (!++dun_lo)
+			dun_hi++;
+	}
+
+	return 0;
+}
+#else
+static void exynos9810_ufs_crypto_init(struct ufs_hba *hba) {}
+#define exynos9810_ufs_fill_crypto_prdt NULL
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Variant operations                                                  */
 /* ------------------------------------------------------------------ */
@@ -780,10 +852,12 @@ static int exynos9810_ufs_init(struct ufs_hba *hba)
 	exynos9810_ufs_phy_iso(ufs, true);
 	exynos9810_ufs_iocc(ufs);
 
-	/* Switch the PRDT to the larger FMP layout (left in bypass) */
+	/* Switch the PRDT to the larger FMP layout, which has room for the keys */
 	BUILD_BUG_ON(sizeof(struct fmp_sg_entry) != 128);
-	if (exynos9810_ufs_fmp_config(ufs, true))
+	if (exynos9810_ufs_fmp_config(ufs, true)) {
 		ufshcd_set_sg_entry_size(hba, sizeof(struct fmp_sg_entry));
+		exynos9810_ufs_crypto_init(hba);
+	}
 
 	hba->host->dma_alignment = DATA_UNIT_SIZE - 1;
 
@@ -1113,6 +1187,7 @@ static const struct ufs_hba_variant_ops exynos9810_ufs_ops = {
 	.hibern8_notify		= exynos9810_ufs_hibern8_notify,
 	.suspend		= exynos9810_ufs_suspend,
 	.resume			= exynos9810_ufs_resume,
+	.fill_crypto_prdt	= exynos9810_ufs_fill_crypto_prdt,
 };
 
 static int exynos9810_ufs_probe(struct platform_device *pdev)
