@@ -118,6 +118,10 @@ static void backlight_generate_event(struct backlight_device *bd,
 {
 	char *envp[2];
 
+	if (reason == BACKLIGHT_UPDATE_SYSFS && bd->ops &&
+	    (bd->ops->options & BL_CORE_NOEVENT))
+		goto notify;
+
 	switch (reason) {
 	case BACKLIGHT_UPDATE_SYSFS:
 		envp[0] = "SOURCE=sysfs";
@@ -131,6 +135,7 @@ static void backlight_generate_event(struct backlight_device *bd,
 	}
 	envp[1] = NULL;
 	kobject_uevent_env(&bd->dev.kobj, KOBJ_CHANGE, envp);
+notify:
 	sysfs_notify(&bd->dev.kobj, NULL, "actual_brightness");
 }
 

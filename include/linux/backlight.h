@@ -108,6 +108,8 @@ struct backlight_ops {
 	unsigned int options;
 
 #define BL_CORE_SUSPENDRESUME	(1 << 0)
+/* do not send an event to user space when it changes the brightness itself */
+#define BL_CORE_NOEVENT		(1 << 1)
 
 	/**
 	 * @update_status: Operation called when properties have changed.
