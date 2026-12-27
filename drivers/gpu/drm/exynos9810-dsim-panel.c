@@ -656,6 +656,31 @@ static const struct backlight_ops exynos9810_panel_backlight_ops = {
 	.get_brightness = exynos9810_panel_backlight_get_brightness,
 };
 
+static ssize_t fix_green_screen_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	struct exynos9810_panel *pan = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(pan->panel_greenfix));
+}
+
+static ssize_t fix_green_screen_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct exynos9810_panel *pan = dev_get_drvdata(dev);
+	bool enabled;
+	int ret;
+
+	ret = kstrtobool(buf, &enabled);
+	if (ret)
+		return ret;
+
+	WRITE_ONCE(pan->panel_greenfix, enabled);
+	return count;
+}
+static DEVICE_ATTR_RW(fix_green_screen);
+
 static int
 exynos9810_panel_register_backlight(struct exynos9810_panel *pan)
 {
@@ -683,6 +708,10 @@ exynos9810_panel_register_backlight(struct exynos9810_panel *pan)
 		pan->backlight = NULL;
 		return ret;
 	}
+
+	ret = device_create_file(&pan->backlight->dev, &dev_attr_fix_green_screen);
+	if (ret)
+		dev_warn(pan->dev, "cannot create fix_green_screen: %d\n", ret);
 
 	dev_info(pan->dev,
 		 "calibrated STAR panel backlight registered\n");
@@ -806,7 +835,7 @@ exynos9810_panel_green_screen_recovery_locked(
 		return ret;
 
 	ret = exynos9810_panel_write_brightness_locked(
-		pan, pan->panel_brightness);
+		pan, READ_ONCE(pan->panel_brightness));
 	if (!ret)
 		dev_info(pan->dev,
 			 "STAR green-screen recovery completed\n");
@@ -1209,7 +1238,8 @@ exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 	    READ_ONCE(pan->panel_greenfix)) {
 		ret = exynos9810_panel_green_screen_recovery_locked(pan);
 		if (ret)
-			return ret;
+			dev_warn_ratelimited(pan->dev,
+					     "STAR wake green-screen recovery failed: %d\n", ret);
 	}
 
 	ret = exynos9810_panel_write_panel_locked(pan, enabled);
@@ -1297,6 +1327,7 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 	pan->dsim = dsim;
 	/* the bootloader leaves the panel showing its splash */
 	pan->panel_enabled = true;
+	pan->panel_greenfix = true;
 	pan->panel_brightness = EXYNOS9810_STAR_DEFAULT_BRIGHTNESS;
 	pan->color_mode = EXYNOS9810_STAR_DEFAULT_COLOR_MODE;
 	static_assert(ARRAY_SIZE(exynos9810_star_mdnie_ui) ==
