@@ -84,7 +84,10 @@ struct exynos9810_panel {
 	/* high while the panel makes its voltages */
 	struct gpio_desc *ready;
 	struct exynos9810_star_panel panel;
+	/* wanted, and what the panel was last given (-1 when unknown) */
 	unsigned int panel_brightness;
+	int written_brightness;
+	struct work_struct brightness_work;
 	bool panel_enabled;
 	bool asleep;
 	ktime_t sleep_time;
@@ -101,7 +104,7 @@ exynos9810_panel_dsim_wait_idle(struct exynos9810_panel *pan)
 	void __iomem *fifoctrl = pan->dsim + EXYNOS9810_DSIM_FIFOCTRL;
 	u32 value;
 
-	return readl_poll_timeout_atomic(fifoctrl, value,
+	return readl_poll_timeout(fifoctrl, value,
 		(value & EXYNOS9810_DSIM_FIFO_IDLE) ==
 			EXYNOS9810_DSIM_FIFO_IDLE,
 		10, EXYNOS9810_DSIM_WRITE_TIMEOUT_US);
@@ -588,32 +591,53 @@ disable_key:
 		ARRAY_SIZE(exynos9810_panel_key2_disable));
 	if (!ret)
 		ret = disable_ret;
-	if (!ret)
-		pan->panel_brightness = brightness;
+	pan->written_brightness = ret ? -1 : (int)brightness;
 
 	return ret;
 }
 
-static int
-exynos9810_panel_backlight_update_status(struct backlight_device *backlight)
+/*
+ * A new brightness takes about 35 packets and several milliseconds, as they
+ * share the link with the picture. Android changes the brightness together
+ * with a frame, and does so for many frames in a row, so never make the caller
+ * wait. When it is faster than the panel, only the newest value counts.
+ */
+static void exynos9810_panel_brightness_work(struct work_struct *work)
 {
-	struct exynos9810_panel *pan = bl_get_data(backlight);
-	unsigned int brightness = backlight->props.brightness;
+	struct exynos9810_panel *pan =
+		container_of(work, struct exynos9810_panel, brightness_work);
+	unsigned int brightness;
 	int ret = 0;
 
 	mutex_lock(&pan->lock);
-	pan->panel_brightness = brightness;
-	if (pan->panel_enabled && !backlight_is_blank(backlight))
-		ret = exynos9810_panel_write_brightness_locked(
-			pan, brightness);
+	brightness = READ_ONCE(pan->panel_brightness);
+	if (pan->panel_enabled && !backlight_is_blank(pan->backlight) &&
+	    pan->written_brightness != (int)brightness)
+		ret = exynos9810_panel_write_brightness_locked(pan, brightness);
 	mutex_unlock(&pan->lock);
 
 	if (ret)
 		dev_warn_ratelimited(
 			pan->dev, "panel brightness %u update failed: %d\n",
 			brightness, ret);
+}
 
-	return ret;
+static int
+exynos9810_panel_backlight_update_status(struct backlight_device *backlight)
+{
+	struct exynos9810_panel *pan = bl_get_data(backlight);
+
+	WRITE_ONCE(pan->panel_brightness, backlight->props.brightness);
+	queue_work(system_dfl_wq, &pan->brightness_work);
+
+	return 0;
+}
+
+static void exynos9810_panel_cancel_brightness(void *data)
+{
+	struct exynos9810_panel *pan = data;
+
+	cancel_work_sync(&pan->brightness_work);
 }
 
 static int
@@ -626,6 +650,8 @@ exynos9810_panel_backlight_get_brightness(
 }
 
 static const struct backlight_ops exynos9810_panel_backlight_ops = {
+	/* an event for each step of a slow change keeps ueventd busy */
+	.options = BL_CORE_NOEVENT,
 	.update_status = exynos9810_panel_backlight_update_status,
 	.get_brightness = exynos9810_panel_backlight_get_brightness,
 };
@@ -639,17 +665,21 @@ exynos9810_panel_register_backlight(struct exynos9810_panel *pan)
 		.max_brightness = EXYNOS9810_STAR_MAX_BRIGHTNESS,
 		.scale = BACKLIGHT_SCALE_LINEAR,
 	};
+	int ret;
 
 	if (!pan->panel.calibrated)
 		return -ENODEV;
 
+	/* before the backlight, so that nothing queues it afterwards */
+	ret = devm_add_action_or_reset(pan->dev, exynos9810_panel_cancel_brightness, pan);
+	if (ret)
+		return ret;
 	pan->panel_brightness = properties.brightness;
 	pan->backlight = devm_backlight_device_register(
 		pan->dev, "panel", pan->dev, pan,
 		&exynos9810_panel_backlight_ops, &properties);
 	if (IS_ERR(pan->backlight)) {
-		int ret = PTR_ERR(pan->backlight);
-
+		ret = PTR_ERR(pan->backlight);
 		pan->backlight = NULL;
 		return ret;
 	}
@@ -1274,6 +1304,8 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 	pan->mdnie_ui = of_machine_is_compatible("samsung,starlte") ?
 			exynos9810_star_mdnie_ui : exynos9810_mdnie_ui;
 	mutex_init(&pan->lock);
+	pan->written_brightness = -1;
+	INIT_WORK(&pan->brightness_work, exynos9810_panel_brightness_work);
 
 	pan->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
 	if (IS_ERR(pan->reset))
