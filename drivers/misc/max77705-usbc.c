@@ -91,6 +91,7 @@ struct max77705_usbc {
 	struct typec_partner *partner;
 	struct usb_role_switch *role_sw;
 	bool host;
+	enum usb_role role;
 
 	/* what the port offers, for the charger */
 	struct power_supply *psy;
@@ -167,21 +168,29 @@ static void max77705_usbc_update_port(struct max77705_usbc *u, unsigned int cc0,
 	}
 }
 
-/* Follow the CC pins: host and source while something there wants power */
-static void max77705_usbc_set_role(struct max77705_usbc *u, bool host)
+/*
+ * Follow the CC pins: host and source while something there wants power, no
+ * role at all while the port is empty
+ */
+static void max77705_usbc_set_role(struct max77705_usbc *u, bool host, bool connected)
 {
+	enum usb_role role = host ? USB_ROLE_HOST :
+			     connected ? USB_ROLE_DEVICE : USB_ROLE_NONE;
 	int ret;
+
+	if (role == u->role)
+		return;
+
+	ret = usb_role_switch_set_role(u->role_sw, role);
+	if (ret) {
+		dev_err(u->dev, "cannot switch to %s role: %d\n",
+			usb_role_string(role), ret);
+		return;
+	}
+	u->role = role;
 
 	if (host == u->host)
 		return;
-
-	ret = usb_role_switch_set_role(u->role_sw,
-				       host ? USB_ROLE_HOST : USB_ROLE_DEVICE);
-	if (ret) {
-		dev_err(u->dev, "cannot switch to %s role: %d\n",
-			host ? "host" : "device", ret);
-		return;
-	}
 	u->host = host;
 	typec_set_pwr_role(u->port, host ? TYPEC_SOURCE : TYPEC_SINK);
 	typec_set_data_role(u->port, host ? TYPEC_HOST : TYPEC_DEVICE);
@@ -315,7 +324,7 @@ static void max77705_usbc_report(struct max77705_usbc *u, const char *why, unsig
 		orientation = TYPEC_ORIENTATION_NORMAL;
 	typec_set_orientation(u->port, orientation);
 
-	max77705_usbc_set_role(u, host);
+	max77705_usbc_set_role(u, host, connected);
 	max77705_usbc_update_supply(u, bc, cc0, host);
 	max77705_usbc_update_port(u, cc0, bc & BC_STATUS_VBUSDET);
 }
@@ -393,6 +402,8 @@ static int max77705_usbc_probe(struct platform_device *pdev)
 	regmap_read(u->map, REG_UIC_FW_REV, &fw);
 	dev_info(dev, "UIC hw rev %#x fw rev %#x\n", hw, fw);
 
+	/* what DWC3 starts with, so that an empty port is reported as well */
+	u->role = USB_ROLE_DEVICE;
 	u->role_sw = fwnode_usb_role_switch_get(dev_fwnode(dev));
 	if (IS_ERR(u->role_sw))
 		return dev_err_probe(dev, PTR_ERR(u->role_sw),

@@ -1196,6 +1196,7 @@ struct dwc3_glue_ops {
  *		       DATWRREQINFO, and DESWRREQINFO value passed from
  *		       glue driver.
  * @connected_ws: keeps the system awake while a USB host session is up
+ * @cable_out: the port driver reported that nothing is plugged in
  * @wakeup_pending_funcs: Indicates whether any interface has requested for
  *			 function wakeup in bitmap format where bit position
  *			 represents interface_id.
@@ -1449,6 +1450,7 @@ struct dwc3 {
 	struct dentry		*debug_root;
 	u32			gsbuscfg0_reqinfo;
 	struct wakeup_source	*connected_ws;
+	bool			cable_out;
 	u32			wakeup_pending_funcs;
 };
 
@@ -1689,6 +1691,7 @@ static inline void dwc3_host_exit(struct dwc3 *dwc)
 #if IS_ENABLED(CONFIG_USB_DWC3_GADGET) || IS_ENABLED(CONFIG_USB_DWC3_DUAL_ROLE)
 int dwc3_gadget_init(struct dwc3 *dwc);
 void dwc3_gadget_exit(struct dwc3 *dwc);
+void dwc3_gadget_set_cable(struct dwc3 *dwc, bool present);
 int dwc3_gadget_set_test_mode(struct dwc3 *dwc, int mode);
 int dwc3_gadget_get_link_state(struct dwc3 *dwc);
 int dwc3_gadget_set_link_state(struct dwc3 *dwc, enum dwc3_link_state state);
@@ -1702,6 +1705,8 @@ void dwc3_remove_requests(struct dwc3 *dwc, struct dwc3_ep *dep, int status);
 static inline int dwc3_gadget_init(struct dwc3 *dwc)
 { return 0; }
 static inline void dwc3_gadget_exit(struct dwc3 *dwc)
+{ }
+static inline void dwc3_gadget_set_cable(struct dwc3 *dwc, bool present)
 { }
 static inline int dwc3_gadget_set_test_mode(struct dwc3 *dwc, int mode)
 { return 0; }

@@ -4144,6 +4144,34 @@ static void dwc3_clear_stall_all_ep(struct dwc3 *dwc)
 	}
 }
 
+static void dwc3_gadget_stay_awake(struct dwc3 *dwc)
+{
+	if (!dwc->cable_out)
+		__pm_stay_awake(dwc->connected_ws);
+}
+
+/**
+ * dwc3_gadget_set_cable - tell the gadget whether a cable is plugged in
+ * @dwc: pointer to our context structure
+ * @present: false when the port driver saw the cable go
+ *
+ * A PHY without a VBUS input never ends the session, so the controller sends
+ * no disconnect event when the cable is pulled, and noise on the open data
+ * lines can look like a wakeup from the host.
+ */
+void dwc3_gadget_set_cable(struct dwc3 *dwc, bool present)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&dwc->lock, flags);
+	dwc->cable_out = !present;
+	if (!present)
+		__pm_relax(dwc->connected_ws);
+	else if (dwc->connected && !dwc->suspended)
+		__pm_stay_awake(dwc->connected_ws);
+	spin_unlock_irqrestore(&dwc->lock, flags);
+}
+
 static void dwc3_gadget_disconnect_interrupt(struct dwc3 *dwc)
 {
 	int			reg;
@@ -4271,7 +4299,7 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 	if (!dwc->softconnect)
 		return;
 
-	__pm_stay_awake(dwc->connected_ws);
+	dwc3_gadget_stay_awake(dwc);
 
 	reg = dwc3_readl(dwc, DWC3_DSTS);
 	speed = reg & DWC3_DSTS_CONNECTSPD;
@@ -4411,7 +4439,7 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 static void dwc3_gadget_wakeup_interrupt(struct dwc3 *dwc, unsigned int evtinfo)
 {
 	dwc->suspended = false;
-	__pm_stay_awake(dwc->connected_ws);
+	dwc3_gadget_stay_awake(dwc);
 
 	/*
 	 * TODO take core out of low power mode when that's
