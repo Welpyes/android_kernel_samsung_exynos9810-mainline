@@ -105,6 +105,9 @@
 /* the event is already queued if the bootloader has just powered the controller */
 #define SEC_TS_PROBE_READY_RETRIES	10
 #define SEC_TS_RESET_MS			100
+#define SEC_TS_POWER_OFF_MS		500
+#define SEC_TS_RECOVER_INTERVAL		(5 * HZ)
+#define SEC_TS_RECOVER_READY_RETRIES	2
 
 struct sec_ts_event_status {
 	u8 eid:2;
@@ -164,6 +167,7 @@ struct sec_ts {
 	bool suspended;
 	bool sense_off;			/* suspended without a way to wake */
 	bool screen_off;
+	unsigned long recovered;	/* jiffies of the last power cycle */
 	bool double_tap;		/* wake on a double tap */
 	struct drm_panel_follower follower;
 	u8 pressure_level;		/* 1..5, 0 leaves the firmware's own */
@@ -427,16 +431,80 @@ static void sec_ts_handle_status(struct sec_ts *ts, const u8 *buf)
 	}
 }
 
+static int sec_ts_power_on(struct sec_ts *ts)
+{
+	int ret;
+
+	ret = regulator_bulk_enable(ARRAY_SIZE(ts->supplies), ts->supplies);
+	if (ret)
+		return ret;
+	msleep(70);
+	return 0;
+}
+
+static void sec_ts_low_power_on(struct sec_ts *ts);
+
+/*
+ * The controller can stop answering on the bus, with its attention line still
+ * asserted. Only a power cycle brings it back. With ts->lock held.
+ */
+static void sec_ts_recover(struct sec_ts *ts)
+{
+	struct device *dev = &ts->client->dev;
+	int ret;
+
+	/* a dead one must not be cycled on every interrupt */
+	if (ts->recovered && time_before(jiffies, ts->recovered + SEC_TS_RECOVER_INTERVAL))
+		return;
+
+	dev_warn(dev, "controller does not answer, power cycling it\n");
+	sec_ts_release_all(ts);
+	ret = regulator_bulk_disable(ARRAY_SIZE(ts->supplies), ts->supplies);
+	if (ret) {
+		dev_err(dev, "cannot power off (%d)\n", ret);
+		return;
+	}
+	msleep(SEC_TS_POWER_OFF_MS);
+	ret = sec_ts_power_on(ts);
+	if (ret) {
+		dev_err(dev, "cannot power on (%d)\n", ret);
+		return;
+	}
+	/* takes the boot event, configuring below is the real test */
+	sec_ts_wait_for_ready(ts, SEC_TS_RECOVER_READY_RETRIES);
+	ts->low_power = false;
+	ret = sec_ts_configure(ts);
+	ts->recovered = jiffies;
+	if (ret) {
+		dev_err(dev, "still no answer (%d)\n", ret);
+		return;
+	}
+	/* back to watching for the wake gestures if that is what it was doing */
+	if (ts->suspended ? ts->home_key || ts->double_tap :
+			    ts->screen_off && ts->double_tap)
+		sec_ts_low_power_on(ts);
+}
+
+/* A failed transfer, unless it was only refused because the bus is suspended */
+static void sec_ts_bus_error(struct sec_ts *ts, int err)
+{
+	if (err != -ESHUTDOWN)
+		sec_ts_recover(ts);
+}
+
 static irqreturn_t sec_ts_irq(int irq, void *data)
 {
 	struct sec_ts *ts = data;
 	u8 events[SEC_TS_MAX_EVENTS][SEC_TS_EVENT_SIZE];
-	int left, i;
+	int left, i, ret;
 
 	mutex_lock(&ts->lock);
 
-	if (sec_ts_read(ts, SEC_TS_READ_ONE_EVENT, events[0], SEC_TS_EVENT_SIZE))
+	ret = sec_ts_read(ts, SEC_TS_READ_ONE_EVENT, events[0], SEC_TS_EVENT_SIZE);
+	if (ret) {
+		sec_ts_bus_error(ts, ret);
 		goto out;
+	}
 	if (!events[0][0])
 		goto out;		/* empty */
 
@@ -447,8 +515,14 @@ static irqreturn_t sec_ts_irq(int irq, void *data)
 		sec_ts_release_all(ts);
 		goto out;
 	}
-	if (left && sec_ts_read(ts, SEC_TS_READ_ALL_EVENT, events[1], left * SEC_TS_EVENT_SIZE))
-		goto out;
+	if (left) {
+		ret = sec_ts_read(ts, SEC_TS_READ_ALL_EVENT, events[1],
+				  left * SEC_TS_EVENT_SIZE);
+		if (ret) {
+			sec_ts_bus_error(ts, ret);
+			goto out;
+		}
+	}
 
 	for (i = 0; i <= left; i++) {
 		switch (events[i][0] & 3) {
@@ -508,17 +582,6 @@ static int sec_ts_read_information(struct sec_ts *ts)
 		ts->max_x = ((info[0] << 8) | info[1]) - 1;
 	if ((info[2] << 8 | info[3]) > 0)
 		ts->max_y = ((info[2] << 8) | info[3]) - 1;
-	return 0;
-}
-
-static int sec_ts_power_on(struct sec_ts *ts)
-{
-	int ret;
-
-	ret = regulator_bulk_enable(ARRAY_SIZE(ts->supplies), ts->supplies);
-	if (ret)
-		return ret;
-	msleep(70);
 	return 0;
 }
 
@@ -667,15 +730,22 @@ static void sec_ts_low_power_on(struct sec_ts *ts)
 		dev_warn(&ts->client->dev, "cannot enter low power mode (%d)\n", ret);
 }
 
-/* With ts->lock held */
-static void sec_ts_low_power_off(struct sec_ts *ts)
+/* Back to normal touch reporting. With ts->lock held */
+static void sec_ts_wake(struct sec_ts *ts)
 {
-	int ret;
+	int ret = 0;
 
-	ts->low_power = false;
-	ret = sec_ts_set_power_mode(ts, SEC_TS_POWER_TOUCH);
+	if (ts->low_power) {
+		ts->low_power = false;
+		ret = sec_ts_set_power_mode(ts, SEC_TS_POWER_TOUCH);
+		if (ret)
+			dev_err(&ts->client->dev,
+				"cannot leave low power mode (%d)\n", ret);
+	}
+	if (!ret)
+		ret = sec_ts_configure(ts);
 	if (ret)
-		dev_err(&ts->client->dev, "cannot leave low power mode (%d)\n", ret);
+		sec_ts_bus_error(ts, ret);
 }
 
 static int sec_ts_panel_prepared(struct drm_panel_follower *follower)
@@ -684,10 +754,8 @@ static int sec_ts_panel_prepared(struct drm_panel_follower *follower)
 
 	mutex_lock(&ts->lock);
 	ts->screen_off = false;
-	if (!ts->suspended && ts->low_power) {
-		sec_ts_low_power_off(ts);
-		sec_ts_configure(ts);
-	}
+	if (!ts->suspended && ts->low_power)
+		sec_ts_wake(ts);
 	mutex_unlock(&ts->lock);
 	return 0;
 }
@@ -871,11 +939,8 @@ static int sec_ts_resume(struct device *dev)
 	sense_off = ts->sense_off;
 	ts->sense_off = false;
 	/* with the screen still off, a double tap has to stay armed */
-	if (!(ts->screen_off && ts->double_tap && ts->low_power)) {
-		if (ts->low_power)
-			sec_ts_low_power_off(ts);
-		sec_ts_configure(ts);
-	}
+	if (!(ts->screen_off && ts->double_tap && ts->low_power))
+		sec_ts_wake(ts);
 	mutex_unlock(&ts->lock);
 	if (sense_off)
 		enable_irq(ts->client->irq);
