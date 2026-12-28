@@ -18,6 +18,14 @@ The device's existing header supplies DTBH v2 platform `0x50a6` and subtype
 `0x217584da`; those constants now live in the packer. These files are under
 the Apache 2.0 license; a copy is in `scripts/samsung_bootimg.LICENSE`.
 
+The Exynos 9810 defconfig builds in BakaSU v1.0.0 with tracepoint hooks.
+From the kernel tree, initialize the pinned source before configuring a fresh
+checkout.
+
+```sh
+git submodule update --init KernelSU
+```
+
 Build the usual device defconfig, then request `Image.samsung` using the
 same compiler and other flags as the normal kernel build:
 

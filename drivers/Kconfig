@@ -217,6 +217,10 @@ source "drivers/thunderbolt/Kconfig"
 
 source "drivers/android/Kconfig"
 
+if SOC_EXYNOS9810 && ANDROID_BINDER_IPC && SECURITY_SELINUX
+source "drivers/kernelsu/Kconfig"
+endif
+
 source "drivers/nvdimm/Kconfig"
 
 source "drivers/dax/Kconfig"
