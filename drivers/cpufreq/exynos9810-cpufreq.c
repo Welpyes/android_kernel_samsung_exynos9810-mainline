@@ -366,6 +366,7 @@ static struct cpufreq_driver exynos9810_cpufreq_driver = {
 	.offline	= exynos9810_cpufreq_offline,
 	.target_index	= exynos9810_cpufreq_target,
 	.get		= exynos9810_cpufreq_get,
+	.register_em	= cpufreq_register_em_with_opp,
 };
 
 static int exynos9810_cpufreq_probe(struct platform_device *pdev)

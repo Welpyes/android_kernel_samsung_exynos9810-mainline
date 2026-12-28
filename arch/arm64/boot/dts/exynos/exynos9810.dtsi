@@ -81,6 +81,7 @@
 			reg = <0x0>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
+			dynamic-power-coefficient = <160>;
 			operating-points-v2 = <&cl0_opp>;
 			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
@@ -93,6 +94,7 @@
 			reg = <0x1>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
+			dynamic-power-coefficient = <160>;
 			operating-points-v2 = <&cl0_opp>;
 			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
@@ -105,6 +107,7 @@
 			reg = <0x2>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
+			dynamic-power-coefficient = <160>;
 			operating-points-v2 = <&cl0_opp>;
 			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
@@ -117,6 +120,7 @@
 			reg = <0x3>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
+			dynamic-power-coefficient = <160>;
 			operating-points-v2 = <&cl0_opp>;
 			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
@@ -129,6 +133,7 @@
 			reg = <0x100>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <800>;
 			operating-points-v2 = <&cl1_opp>;
 			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
@@ -141,6 +146,7 @@
 			reg = <0x101>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <800>;
 			operating-points-v2 = <&cl1_opp>;
 			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
@@ -153,6 +159,7 @@
 			reg = <0x102>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <800>;
 			operating-points-v2 = <&cl1_opp>;
 			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
@@ -165,6 +172,7 @@
 			reg = <0x103>;
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <800>;
 			operating-points-v2 = <&cl1_opp>;
 			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
@@ -332,52 +340,68 @@
 	/*
 	 * The LITTLE cluster stops at 1794 MHz, its rated clock.
 	 */
+	/*
+	 * The APM firmware sets the voltages. The opp-microvolt values here are what
+	 * one S9+ (G965F) measured and only feed the energy model, with the power
+	 * coefficients of the vendor kernel.
+	 */
 	cl0_opp: opp-table-cl0 {
 		compatible = "operating-points-v2";
 		opp-shared;
 
 		opp-455000000 {
 			opp-hz = /bits/ 64 <455000000>;
+			opp-microvolt = <606250>;
 		};
 
 		opp-598000000 {
 			opp-hz = /bits/ 64 <598000000>;
+			opp-microvolt = <643750>;
 		};
 
 		opp-715000000 {
 			opp-hz = /bits/ 64 <715000000>;
+			opp-microvolt = <675000>;
 		};
 
 		opp-832000000 {
 			opp-hz = /bits/ 64 <832000000>;
+			opp-microvolt = <706250>;
 		};
 
 		opp-949000000 {
 			opp-hz = /bits/ 64 <949000000>;
+			opp-microvolt = <737500>;
 		};
 
 		opp-1053000000 {
 			opp-hz = /bits/ 64 <1053000000>;
+			opp-microvolt = <768750>;
 		};
 
 		opp-1248000000 {
 			opp-hz = /bits/ 64 <1248000000>;
+			opp-microvolt = <825000>;
 		};
 
 		opp-1456000000 {
 			opp-hz = /bits/ 64 <1456000000>;
+			opp-microvolt = <893750>;
 		};
 
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
+			opp-microvolt = <975000>;
 		};
 
 		opp-1794000000 {
 			opp-hz = /bits/ 64 <1794000000>;
+			opp-microvolt = <1012500>;
 		};
 
 		opp-1950000000 {
 			opp-hz = /bits/ 64 <1950000000>;
+			opp-microvolt = <1012500>;
 			status = "disabled";
 		};
 	};
@@ -392,74 +416,92 @@
 
 		opp-650000000 {
 			opp-hz = /bits/ 64 <650000000>;
+			opp-microvolt = <662500>;
 		};
 
 		opp-741000000 {
 			opp-hz = /bits/ 64 <741000000>;
+			opp-microvolt = <662500>;
 		};
 
 		opp-858000000 {
 			opp-hz = /bits/ 64 <858000000>;
+			opp-microvolt = <668750>;
 		};
 
 		opp-962000000 {
 			opp-hz = /bits/ 64 <962000000>;
+			opp-microvolt = <681250>;
 		};
 
 		opp-1066000000 {
 			opp-hz = /bits/ 64 <1066000000>;
+			opp-microvolt = <687500>;
 		};
 
 		opp-1170000000 {
 			opp-hz = /bits/ 64 <1170000000>;
+			opp-microvolt = <693750>;
 		};
 
 		opp-1261000000 {
 			opp-hz = /bits/ 64 <1261000000>;
+			opp-microvolt = <706250>;
 		};
 
 		opp-1469000000 {
 			opp-hz = /bits/ 64 <1469000000>;
+			opp-microvolt = <743750>;
 		};
 
 		opp-1586000000 {
 			opp-hz = /bits/ 64 <1586000000>;
+			opp-microvolt = <775000>;
 		};
 
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
+			opp-microvolt = <800000>;
 		};
 
 		opp-1794000000 {
 			opp-hz = /bits/ 64 <1794000000>;
+			opp-microvolt = <825000>;
 		};
 
 		opp-1924000000 {
 			opp-hz = /bits/ 64 <1924000000>;
+			opp-microvolt = <875000>;
 		};
 
 		opp-2002000000 {
 			opp-hz = /bits/ 64 <2002000000>;
+			opp-microvolt = <900000>;
 		};
 
 		opp-2106000000 {
 			opp-hz = /bits/ 64 <2106000000>;
+			opp-microvolt = <937500>;
 		};
 
 		opp-2314000000 {
 			opp-hz = /bits/ 64 <2314000000>;
+			opp-microvolt = <987500>;
 		};
 
 		opp-2496000000 {
 			opp-hz = /bits/ 64 <2496000000>;
+			opp-microvolt = <1056250>;
 		};
 
 		opp-2652000000 {
 			opp-hz = /bits/ 64 <2652000000>;
+			opp-microvolt = <1131250>;
 		};
 
 		opp-2704000000 {
 			opp-hz = /bits/ 64 <2704000000>;
+			opp-microvolt = <1156250>;
 		};
 	};
 
