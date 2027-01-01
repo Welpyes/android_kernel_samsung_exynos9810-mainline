@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/reset/samsung,exynos9810-poweroff.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Samsung Exynos 9810 power off
+
+maintainers:
+  - Sourajit Karmakar <sourajit.karmakar@gmail.com>
+
+description:
+  Turns the system off by releasing the PS_HOLD line to the PMIC. The node is a
+  child of the PMU, whose registers control the line.
+
+properties:
+  compatible:
+    const: samsung,exynos9810-poweroff
+
+  samsung,acpm:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    items:
+      - items:
+          - description: the ACPM firmware interface
+          - description: IPC channel of the firmware framework
+    description: ACPM channel used to stop the firmware first.
+
+  samsung,power-key:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The gpio-keys button wired to the PMIC's power-on input. The PMIC would
+      start again if the line were released while this is held.
+
+required:
+  - compatible
+  - samsung,acpm
+  - samsung,power-key
+
+additionalProperties: false
+
+examples:
+  - |
+    poweroff {
+        compatible = "samsung,exynos9810-poweroff";
+        samsung,acpm = <&acpm 4>;
+        samsung,power-key = <&power_key>;
+    };
