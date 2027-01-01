@@ -178,7 +178,7 @@
 		pinctrl-0 = <&key_power &key_voldown &key_volup &key_wink>;
 		pinctrl-names = "default";
 
-		power-key {
+		power_key: power-key {
 			label = "Power";
 			linux,code = <KEY_POWER>;
 			gpios = <&gpa2 4 GPIO_ACTIVE_LOW>;
@@ -1489,10 +1489,19 @@
 	};
 };
 
+/* It writes the whole of PS_HOLD_CONTROL, see poweroff below for this chip */
+/delete-node/ &poweroff;
+
 /* CLKOUT0 and CLKOUT1 both take the oscillator */
 &pmu_system_controller {
 	clocks = <&oscclk>, <&oscclk>;
 	clock-names = "clkout0", "clkout1";
+
+	poweroff {
+		compatible = "samsung,exynos9810-poweroff";
+		samsung,acpm = <&acpm 4>;
+		samsung,power-key = <&power_key>;
+	};
 };
 
 &pinctrl_peric0 {
