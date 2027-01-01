@@ -49,6 +49,8 @@ int exynos9810_acpm_dvfs_set(struct exynos9810_acpm *acpm, unsigned int channel,
 /* for restart handlers: no locks, no sleeping */
 int exynos9810_acpm_dvfs_set_atomic(struct exynos9810_acpm *acpm, unsigned int channel,
 				    unsigned int domain, unsigned long khz);
+/* for power off handlers: the firmware lets go of the PMIC and does not come back */
+int exynos9810_acpm_stop_atomic(struct exynos9810_acpm *acpm, unsigned int channel);
 int exynos9810_acpm_dvfs_get(struct exynos9810_acpm *acpm, unsigned int channel,
 			     unsigned int domain, unsigned long *khz);
 
