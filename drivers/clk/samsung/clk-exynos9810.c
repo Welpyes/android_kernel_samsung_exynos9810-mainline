@@ -1453,8 +1453,10 @@ static const struct samsung_cmu_info dcrd_cmu_info __initconst = {
 };
 
 /* ---- CMU_DPU (0x16000000) ---------------------------------------- */
-#define CLKS_NR_DPU	(CLK_GOUT_DPU_SYSMMU_DPUD1_QCH + 1)
+#define CLKS_NR_DPU	(CLK_GOUT_DPU_SYSMMU_DPUD2_QCH + 1)
+#define QCH_CON_SYSMMU_DPUD0	0x304c
 #define QCH_CON_SYSMMU_DPUD1	0x3050
+#define QCH_CON_SYSMMU_DPUD2	0x3054
 
 PNAME(mux_clkcmu_dpu_bus_user_p) = { "oscclk", "clkcmu_dpu_bus" };
 
@@ -1467,13 +1469,25 @@ static const struct samsung_div_clock dpu_div_clks[] __initconst = {
 };
 
 static const struct samsung_gate_clock dpu_gate_clks[] __initconst = {
-	/* Select software requests before asserting the DPUD1 Q-channel. */
+	/* Select software requests before asserting each SysMMU's Q-channel. */
+	GATE(0, "gout_dpu_sysmmu_dpud0_qch_ignore", "mux_clkcmu_dpu_bus_user",
+	     QCH_CON_SYSMMU_DPUD0, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_dpu_sysmmu_dpud0_qch_mode", "gout_dpu_sysmmu_dpud0_qch_ignore",
+	     QCH_CON_SYSMMU_DPUD0, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_DPU_SYSMMU_DPUD0_QCH, "gout_dpu_sysmmu_dpud0_qch",
+	     "gout_dpu_sysmmu_dpud0_qch_mode", QCH_CON_SYSMMU_DPUD0, 1, CLK_IGNORE_UNUSED, 0),
 	GATE(0, "gout_dpu_sysmmu_dpud1_qch_ignore", "mux_clkcmu_dpu_bus_user",
 	     QCH_CON_SYSMMU_DPUD1, 2, CLK_IGNORE_UNUSED, 0),
 	GATE(0, "gout_dpu_sysmmu_dpud1_qch_mode", "gout_dpu_sysmmu_dpud1_qch_ignore",
 	     QCH_CON_SYSMMU_DPUD1, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
 	GATE(CLK_GOUT_DPU_SYSMMU_DPUD1_QCH, "gout_dpu_sysmmu_dpud1_qch",
 	     "gout_dpu_sysmmu_dpud1_qch_mode", QCH_CON_SYSMMU_DPUD1, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_dpu_sysmmu_dpud2_qch_ignore", "mux_clkcmu_dpu_bus_user",
+	     QCH_CON_SYSMMU_DPUD2, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_dpu_sysmmu_dpud2_qch_mode", "gout_dpu_sysmmu_dpud2_qch_ignore",
+	     QCH_CON_SYSMMU_DPUD2, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_DPU_SYSMMU_DPUD2_QCH, "gout_dpu_sysmmu_dpud2_qch",
+	     "gout_dpu_sysmmu_dpud2_qch_mode", QCH_CON_SYSMMU_DPUD2, 1, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_CLK_BLK_DPU_UID_DPU_CMU_DPU_IPCLKPORT_PCLK, "clk_blk_dpu_uid_dpu_cmu_dpu_ipclkport_pclk", "div_clk_dpu_busp",
 	     0x2000, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_DPU_UID_BTM_DPUD0_IPCLKPORT_I_PCLK, "gout_blk_dpu_uid_btm_dpud0_ipclkport_i_pclk", "div_clk_dpu_busp",
