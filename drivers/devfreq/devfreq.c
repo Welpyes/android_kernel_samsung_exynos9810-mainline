@@ -1162,8 +1162,13 @@ int devfreq_suspend_device(struct devfreq *devfreq)
 	}
 
 	if (devfreq->suspend_freq) {
+		unsigned long freq;
+
 		mutex_lock(&devfreq->lock);
+		freq = devfreq->previous_freq;
 		ret = devfreq_set_target(devfreq, devfreq->suspend_freq, 0);
+		/* that took suspend_freq for the one to go back to */
+		devfreq->resume_freq = freq;
 		mutex_unlock(&devfreq->lock);
 		if (ret)
 			return ret;
