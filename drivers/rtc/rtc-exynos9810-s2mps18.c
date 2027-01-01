@@ -37,12 +37,15 @@
 #define S2MPS18_INT2_RTCA0		BIT(2)
 
 #define S2MPS18_RTC_CTRL		0x00
+#define S2MPS18_RTC_WTSR_SMPL		0x01
 #define S2MPS18_RTC_UPDATE		0x02
 #define S2MPS18_RTC_CAPSEL		0x03
 #define S2MPS18_RTC_SEC			0x05
 #define S2MPS18_RTC_A0SEC		0x0c
 
 #define S2MPS18_CTRL_24HOUR		BIT(1)
+#define S2MPS18_WTSR_ENABLE		BIT(6)
+#define S2MPS18_SMPL_ENABLE		BIT(7)
 #define S2MPS18_CAPSEL_ON		0xf0
 #define S2MPS18_UPDATE_READ		BIT(0)	/* RUDR */
 #define S2MPS18_UPDATE_TIME		BIT(1)	/* WUDR */
@@ -378,6 +381,22 @@ static int s2mps18_rtc_probe(struct platform_device *pdev)
 	return devm_rtc_register_device(info->rtc);
 }
 
+/*
+ * With these on, the PMIC takes the loss of PS_HOLD or of the battery for an
+ * accident and starts the system again. The boot loader may have enabled them.
+ */
+static void s2mps18_rtc_shutdown(struct platform_device *pdev)
+{
+	struct s2mps18_rtc *info = platform_get_drvdata(pdev);
+	int ret;
+
+	ret = exynos9810_acpm_pmic_update(info->acpm, info->channel, S2MPS18_RTC,
+					  S2MPS18_RTC_WTSR_SMPL, 0,
+					  S2MPS18_WTSR_ENABLE | S2MPS18_SMPL_ENABLE);
+	if (ret)
+		dev_err(info->dev, "cannot disable the automatic restart: %d\n", ret);
+}
+
 static const struct of_device_id s2mps18_rtc_of_match[] = {
 	{ .compatible = "samsung,exynos9810-s2mps18-rtc" },
 	{ }
@@ -390,6 +409,7 @@ static struct platform_driver s2mps18_rtc_driver = {
 		.of_match_table = s2mps18_rtc_of_match,
 	},
 	.probe = s2mps18_rtc_probe,
+	.shutdown = s2mps18_rtc_shutdown,
 };
 module_platform_driver(s2mps18_rtc_driver);
 
