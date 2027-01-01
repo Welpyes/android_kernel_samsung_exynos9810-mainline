@@ -267,18 +267,20 @@ void exynos9810_acpm_dump_log(struct exynos9810_acpm *a)
 EXPORT_SYMBOL_GPL(exynos9810_acpm_dump_log);
 
 /*
- * @atomic is for the restart path only, where this is the one CPU left running:
- * no locks, which a stopped CPU may hold, and no sleeping.
+ * @atomic is for the restart and power off paths only, where this is the one CPU left running:
+ * no locks, which a stopped CPU may hold, and no sleeping. Interrupts are off,
+ * so every channel is polled.
  */
 static int acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4], bool atomic)
 {
 	struct acpm_chan *c = acpm_find_chan(a, id);
+	bool polling = atomic || (c && c->polling);
 	u32 front, rear, next;
 	unsigned long flags;
 	ktime_t end;
 	int ret = 0;
 
-	if (!c || c->type != ACPM_TYPE_QUEUE || (atomic && !c->polling))
+	if (!c || c->type != ACPM_TYPE_QUEUE)
 		return -ENODEV;
 
 	if (!atomic)
@@ -307,7 +309,7 @@ static int acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4], boo
 	/* APM NVIC interrupt generate */
 	writel(BIT(c->id) << 16, a->mbox + ACPM_INTGR0);
 
-	if (c->polling) {
+	if (polling) {
 		end = ktime_add_ms(ktime_get(), ACPM_TIMEOUT_MS);
 		ret = -ETIMEDOUT;
 		for (;;) {
@@ -378,6 +380,18 @@ int exynos9810_acpm_dvfs_set_atomic(struct exynos9810_acpm *a, unsigned int ch,
 	return acpm_xfer(a, ch, cmd, true);
 }
 EXPORT_SYMBOL_GPL(exynos9810_acpm_dvfs_set_atomic);
+
+/* Framework channel: word0 is a set of flags */
+#define ACPM_FRAMEWORK_STOP	BIT(22)
+
+/* The firmware answers and then stays in WFI, no request works after this */
+int exynos9810_acpm_stop_atomic(struct exynos9810_acpm *a, unsigned int ch)
+{
+	u32 cmd[4] = { ACPM_FRAMEWORK_STOP };
+
+	return acpm_xfer(a, ch, cmd, true);
+}
+EXPORT_SYMBOL_GPL(exynos9810_acpm_stop_atomic);
 
 int exynos9810_acpm_dvfs_get(struct exynos9810_acpm *a, unsigned int ch,
 			     unsigned int domain, unsigned long *khz)

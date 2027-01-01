@@ -587,6 +587,8 @@
 #define CLK_GOUT_BLK_DPU_UID_AD_APB_DPU_DMA_PGEN_IPCLKPORT_PCLKS                         31
 
 #define CLK_GOUT_DPU_SYSMMU_DPUD1_QCH                                                    32
+#define CLK_GOUT_DPU_SYSMMU_DPUD0_QCH                                                    33
+#define CLK_GOUT_DPU_SYSMMU_DPUD2_QCH                                                    34
 
 /* CMU_DSPM */
 #define CLK_MUX_CLKCMU_DSPM_BUS_USER                                                     1

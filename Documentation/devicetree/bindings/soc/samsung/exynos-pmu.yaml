@@ -92,6 +92,12 @@ properties:
     $ref: /schemas/phy/samsung,mipi-video-phy.yaml
     unevaluatedProperties: false
 
+  poweroff:
+    $ref: /schemas/power/reset/samsung,exynos9810-poweroff.yaml#
+    unevaluatedProperties: false
+    description:
+      Power off through PS_HOLD on the Exynos 9810
+
   reboot-mode:
     $ref: /schemas/power/reset/syscon-reboot-mode.yaml
     unevaluatedProperties: false

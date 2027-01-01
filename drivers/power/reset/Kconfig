@@ -95,6 +95,15 @@ config POWER_RESET_GEMINI_POWEROFF
 	  This driver supports turning off the Cortina Gemini SoC.
 	  Select this if you're building a kernel with Gemini SoC support.
 
+config POWER_RESET_EXYNOS9810
+	bool "Samsung Exynos 9810 power-off driver"
+	depends on EXYNOS9810_ACPM && MFD_SYSCON && OF && GPIOLIB && POWER_SUPPLY
+	default y
+	help
+	  Turns off phones with the Exynos 9810, whose firmware has no call for
+	  it. Without this driver a power off only halts the CPUs, and the phone
+	  keeps draining its battery until it is reset with the power key.
+
 config POWER_RESET_GPIO
 	bool "GPIO power-off driver"
 	depends on OF

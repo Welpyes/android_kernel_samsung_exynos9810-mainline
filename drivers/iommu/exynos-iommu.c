@@ -22,6 +22,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
 #include <linux/slab.h>
+#include <linux/timer.h>
 
 #include "dma-iommu.h"
 #include "iommu-pages.h"
@@ -158,6 +159,9 @@ static u32 lv2ent_offset(sysmmu_iova_t iova)
 #define MAKE_MMU_VER(maj, min)	((((maj) & 0xF) << 7) | ((min) & 0x7F))
 
 /* v1.x - v3.x registers */
+/* how long a master reads zeros after a fault that its driver lived with */
+#define BLANK_TIME		msecs_to_jiffies(20)
+
 #define REG_PAGE_FAULT_ADDR	0x024
 #define REG_AW_FAULT_ADDR	0x028
 #define REG_AR_FAULT_ADDR	0x02C
@@ -177,6 +181,7 @@ static u32 lv2ent_offset(sysmmu_iova_t iova)
 static struct device *dma_dev;
 static struct kmem_cache *lv2table_kmem_cache;
 static sysmmu_pte_t *zero_lv2_table;
+static sysmmu_pte_t *blank_pgtable;	/* every address reads as zeros */
 #define ZERO_LV2LINK mk_lv1ent_page(virt_to_phys(zero_lv2_table))
 
 static sysmmu_pte_t *section_entry(sysmmu_pte_t *pgtable, sysmmu_iova_t iova)
@@ -300,6 +305,8 @@ struct sysmmu_drvdata {
 	struct list_head domain_node;	/* node for domain clients list */
 	struct list_head owner_node;	/* node for owner controllers list */
 	phys_addr_t pgtable;		/* assigned page table structure */
+	bool blank;			/* blank_pgtable is in use instead */
+	struct timer_list blank_timer;	/* ends that */
 	unsigned int version;		/* our version */
 
 	struct iommu_device iommu;	/* IOMMU core handle */
@@ -552,10 +559,10 @@ static void show_fault_information(struct sysmmu_drvdata *data,
 {
 	sysmmu_pte_t *ent;
 
-	dev_err(data->sysmmu, "%s: [%s] %s FAULT occurred at %#x\n",
-		dev_name(data->master),
-		fault->type == IOMMU_FAULT_READ ? "READ" : "WRITE",
-		fault->name, fault->addr);
+	dev_err_ratelimited(data->sysmmu, "%s: [%s] %s FAULT occurred at %#x\n",
+			    dev_name(data->master),
+			    fault->type == IOMMU_FAULT_READ ? "READ" : "WRITE",
+			    fault->name, fault->addr);
 	dev_dbg(data->sysmmu, "Page table base: %pa\n", &data->pgtable);
 	ent = section_entry(phys_to_virt(data->pgtable), fault->addr);
 	dev_dbg(data->sysmmu, "\tLv1 entry: %#x\n", *ent);
@@ -563,6 +570,63 @@ static void show_fault_information(struct sysmmu_drvdata *data,
 		ent = page_entry(ent, fault->addr);
 		dev_dbg(data->sysmmu, "\t Lv2 entry: %#x\n", *ent);
 	}
+}
+
+static int exynos_sysmmu_init_blank(void)
+{
+	sysmmu_pte_t *lv1, *lv2;
+	void *page;
+	int i;
+
+	lv1 = iommu_alloc_pages_sz(GFP_KERNEL, LV1TABLE_SIZE);
+	lv2 = kmem_cache_alloc(lv2table_kmem_cache, GFP_KERNEL);
+	page = iommu_alloc_pages_sz(GFP_KERNEL, SPAGE_SIZE);
+	if (!lv1 || !lv2 || !page)
+		goto err;
+
+	for (i = 0; i < NUM_LV1ENTRIES; i++)
+		lv1[i] = mk_lv1ent_page(virt_to_phys(lv2));
+	for (i = 0; i < NUM_LV2ENTRIES; i++)
+		lv2[i] = mk_lv2ent_spage(virt_to_phys(page), IOMMU_READ);
+
+	/* As for any page table, dma == phys. These stay for good. */
+	if (dma_mapping_error(dma_dev, dma_map_single(dma_dev, page, SPAGE_SIZE,
+						      DMA_TO_DEVICE)) ||
+	    dma_mapping_error(dma_dev, dma_map_single(dma_dev, lv2, LV2TABLE_SIZE,
+						      DMA_TO_DEVICE)) ||
+	    dma_mapping_error(dma_dev, dma_map_single(dma_dev, lv1, LV1TABLE_SIZE,
+						      DMA_TO_DEVICE)))
+		goto err;
+
+	blank_pgtable = lv1;
+	return 0;
+
+err:
+	iommu_free_pages(page);
+	if (lv2)
+		kmem_cache_free(lv2table_kmem_cache, lv2);
+	iommu_free_pages(lv1);
+	return -ENOMEM;
+}
+
+static void exynos_sysmmu_blank_end(struct timer_list *t)
+{
+	struct sysmmu_drvdata *data = timer_container_of(data, t, blank_timer);
+	unsigned long flags;
+
+	spin_lock_irqsave(&data->lock, flags);
+	if (data->active && data->blank) {
+		clk_enable(data->clk_master);
+		if (sysmmu_block(data)) {
+			__sysmmu_set_ptbase(data, data->pgtable);
+			data->blank = false;
+			sysmmu_unblock(data);
+		} else {
+			mod_timer(&data->blank_timer, jiffies + BLANK_TIME);
+		}
+		clk_disable(data->clk_master);
+	}
+	spin_unlock_irqrestore(&data->lock, flags);
 }
 
 static irqreturn_t exynos_sysmmu_irq(int irq, void *dev_id)
@@ -591,6 +655,17 @@ static irqreturn_t exynos_sysmmu_irq(int irq, void *dev_id)
 	}
 	if (ret)
 		panic("Unrecoverable System MMU Fault!");
+
+	/*
+	 * The controller holds the access and tries it again once unblocked, which
+	 * would fault forever. Let it, and what else the master has in flight, read
+	 * zeros for a while.
+	 */
+	if (fault.type == IOMMU_FAULT_READ) {
+		__sysmmu_set_ptbase(data, virt_to_phys(blank_pgtable));
+		data->blank = true;
+		mod_timer(&data->blank_timer, jiffies + BLANK_TIME);
+	}
 
 out:
 	writel(1 << itype, SYSMMU_REG(data, int_clear));
@@ -656,6 +731,7 @@ static void __sysmmu_enable(struct sysmmu_drvdata *data)
 	writel(CTRL_BLOCK, data->sfrbase + REG_MMU_CTRL);
 	__sysmmu_init_config(data);
 	__sysmmu_set_ptbase(data, data->pgtable);
+	data->blank = false;
 	__sysmmu_enable_vid(data);
 	writel(CTRL_ENABLE, data->sfrbase + REG_MMU_CTRL);
 	data->active = true;
@@ -791,6 +867,7 @@ static int exynos_sysmmu_probe(struct platform_device *pdev)
 
 	data->sysmmu = dev;
 	spin_lock_init(&data->lock);
+	timer_setup(&data->blank_timer, exynos_sysmmu_blank_end, 0);
 
 	__sysmmu_get_version(data);
 
@@ -827,6 +904,12 @@ static int exynos_sysmmu_probe(struct platform_device *pdev)
 	 */
 	if (!dma_dev)
 		dma_dev = &pdev->dev;
+
+	if (!blank_pgtable) {
+		ret = exynos_sysmmu_init_blank();
+		if (ret)
+			goto err_dma_set_mask;
+	}
 
 	pm_runtime_enable(dev);
 
